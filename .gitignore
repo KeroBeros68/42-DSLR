@@ -3,4 +3,4 @@ datasets/
 
 .venv/
 .mypy_cache/
-.flake8
+__pycache__/

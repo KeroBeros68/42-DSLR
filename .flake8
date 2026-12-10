@@ -1,0 +1,4 @@
+[flake8]
+# E266 (too many leading '#' for block comment) is triggered by the
+# one-line section banners of the code convention: "#### TITLE ####".
+extend-ignore = E266
