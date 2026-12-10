@@ -1,0 +1,6 @@
+docs/
+datasets/
+
+.venv/
+.mypy_cache/
+.flake8
