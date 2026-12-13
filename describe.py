@@ -5,15 +5,14 @@
 #                                   IMPORTS                                   #
 ###############################################################################
 
-import argparse
 from functools import partial
 import shutil
-import sys
 
 import numpy as np
 import pandas as pd
 
-from toolkit.loader import column_values, load, numeric_columns
+from toolkit.cli import exit_with_error, load_dataset
+from toolkit.loader import column_values, numeric_columns
 from toolkit.stats import count, maximum, mean, minimum, percentile, std
 
 
@@ -54,20 +53,13 @@ def describe_column(values: np.ndarray) -> dict[str, float]:
 
 def main() -> None:
     """Displays the statistics of the dataset given as argument."""
-    parser = argparse.ArgumentParser(
-        description="Display statistics for all numeric features of a dataset."
+    dataset = load_dataset(
+        "Display statistics for all numeric features of a dataset."
     )
-    parser.add_argument("file", help="path of the CSV dataset")
-    args = parser.parse_args()
-
-    try:
-        dataset = load(args.file)
-    except (OSError, ValueError) as error:
-        sys.exit(f"describe.py: error: {error}")
 
     columns = numeric_columns(dataset)
     if not columns:
-        sys.exit("describe.py: error: no numeric column in the dataset")
+        exit_with_error("no numeric column in the dataset")
 
     statistics = {
         column: describe_column(column_values(dataset, column))

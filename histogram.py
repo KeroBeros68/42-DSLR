@@ -3,78 +3,47 @@ Displays, for every course, the score distribution of each Hogwarts house,
 to find the course whose scores are homogeneous between the four houses.
 """
 
+
 ###############################################################################
 #                                   IMPORTS                                   #
 ###############################################################################
 
-import argparse
-import sys
-
 from matplotlib import pyplot as plt
 
-from toolkit.loader import column_values, load, numeric_columns
-
-###############################################################################
-#                                  CONSTANTS                                  #
-###############################################################################
-
-DEFAULT_DATASET = "datasets/dataset_train.csv"
-HOUSE_COLUMN = "Hogwarts House"
+from toolkit.cli import TRAINING_DATASET, exit_with_error, load_dataset
+from toolkit.loader import (
+    HOUSE_COLUMN,
+    numeric_columns,
+    split_by_house,
+)
+from toolkit.plots import draw_house_histogram
 
 
 ###############################################################################
 #                                    MAIN                                     #
 ###############################################################################
 
-
 def main() -> None:
     """Loads the dataset given as argument and plots its histograms."""
-    parser = argparse.ArgumentParser(
-        description="Display the score distribution of each house, "
-        "for every course."
+    dataset = load_dataset(
+        "Display the score distribution of each house, for every course.",
+        TRAINING_DATASET,
     )
-    parser.add_argument(
-        "file",
-        nargs="?",
-        default=DEFAULT_DATASET,
-        help=f"path of the CSV dataset (default: {DEFAULT_DATASET})",
-    )
-    args = parser.parse_args()
-
-    try:
-        dataset = load(args.file)
-    except (OSError, ValueError) as error:
-        sys.exit(f"histogram.py: error: {error}")
-
-    if HOUSE_COLUMN not in dataset.columns:
-        sys.exit(f"histogram.py: error: no {HOUSE_COLUMN} column")
-
-    # Sorted, so that each house keeps the same color on every plot.
-    houses = sorted(set(dataset[HOUSE_COLUMN].dropna()))
-    if not houses:
-        sys.exit(f"histogram.py: error: the {HOUSE_COLUMN} column is empty")
 
     columns = numeric_columns(dataset)
+    if not columns:
+        exit_with_error("no numeric column in the dataset")
 
-    students_per_house = {
-        house: dataset[dataset[HOUSE_COLUMN] == house] for house in houses
-    }
+    try:
+        students_per_house = split_by_house(dataset)
+    except ValueError as error:
+        exit_with_error(str(error))
 
     figure, axes = plt.subplots(nrows=4, ncols=4, figsize=(16, 12))
     grid = axes.flat
 
     for course_axes, course in zip(grid, columns):
-        scores_per_house = {
-            house: column_values(students, course)
-            for house, students in students_per_house.items()
-        }
-        course_axes.hist(
-            list(scores_per_house.values()),
-            label=houses,
-            alpha=0.4,
-            density=True,
-            histtype="stepfilled",
-        )
+        draw_house_histogram(course_axes, students_per_house, course)
         course_axes.set_title(course)
 
     for unused_axes in grid[len(columns):]:
