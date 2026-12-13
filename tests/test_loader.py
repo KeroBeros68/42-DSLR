@@ -26,6 +26,17 @@ Index,House,Potions,Flying,Empty
 12,Gryffindor,7.25,40,
 """
 
+# Houses in no particular order, two students in Slytherin, one without
+# a house, and no Hufflepuff at all.
+HOUSES_SAMPLE = """\
+Index,Hogwarts House,Potions
+0,Slytherin,9.5
+1,Gryffindor,3
+2,,5
+3,Ravenclaw,7
+4,Slytherin,10
+"""
+
 
 class LoaderTestCase(unittest.TestCase):
     """Gives each test a temporary folder to write its CSV files in."""
@@ -130,6 +141,65 @@ class TestColumnValues(LoaderTestCase):
         dataset = loader.load(self.write_csv(SAMPLE))
         with self.assertRaises(KeyError):
             loader.column_values(dataset, "Quidditch")
+
+
+######################## SPLIT BY HOUSE ########################
+
+class TestSplitByHouse(LoaderTestCase):
+    """Checks the grouping of the students by Hogwarts house."""
+
+    def test_houses_are_sorted(self) -> None:
+        dataset = loader.load(self.write_csv(HOUSES_SAMPLE))
+        students_per_house = loader.split_by_house(dataset)
+        self.assertEqual(
+            list(students_per_house), ["Gryffindor", "Ravenclaw", "Slytherin"]
+        )
+
+    def test_each_student_is_in_its_house(self) -> None:
+        dataset = loader.load(self.write_csv(HOUSES_SAMPLE))
+        students_per_house = loader.split_by_house(dataset)
+        indexes = {
+            house: students.index.to_list()
+            for house, students in students_per_house.items()
+        }
+        self.assertEqual(
+            indexes, {"Gryffindor": [1], "Ravenclaw": [3], "Slytherin": [0, 4]}
+        )
+
+    def test_students_without_a_house_are_left_out(self) -> None:
+        dataset = loader.load(self.write_csv(HOUSES_SAMPLE))
+        students_per_house = loader.split_by_house(dataset)
+        split_count = sum(
+            len(students) for students in students_per_house.values()
+        )
+        self.assertEqual(split_count, 4)
+
+    def test_all_columns_are_kept(self) -> None:
+        dataset = loader.load(self.write_csv(HOUSES_SAMPLE))
+        students_per_house = loader.split_by_house(dataset)
+        for house, students in students_per_house.items():
+            with self.subTest(house=house):
+                self.assertEqual(
+                    students.columns.to_list(), dataset.columns.to_list()
+                )
+
+    def test_missing_house_column_raises(self) -> None:
+        # SAMPLE names its column House, not Hogwarts House.
+        dataset = loader.load(self.write_csv(SAMPLE))
+        with self.assertRaises(ValueError):
+            loader.split_by_house(dataset)
+
+    def test_empty_house_column_raises(self) -> None:
+        contents = {
+            # Like the test set: the column exists but holds no house.
+            "no house filled in": "Index,Hogwarts House,Potions\n0,,1\n1,,2\n",
+            "header only": "Index,Hogwarts House,Potions\n",
+        }
+        for case, content in contents.items():
+            with self.subTest(case=case):
+                dataset = loader.load(self.write_csv(content))
+                with self.assertRaises(ValueError):
+                    loader.split_by_house(dataset)
 
 
 ###############################################################################

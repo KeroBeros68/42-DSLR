@@ -1,4 +1,4 @@
-"""Loads a dataset and gives access to its numeric columns."""
+"""Loads a dataset and gives access to its numeric columns and houses."""
 
 
 ###############################################################################
@@ -8,6 +8,13 @@
 import numpy as np
 import pandas as pd
 from pandas.errors import EmptyDataError
+
+
+###############################################################################
+#                                  CONSTANTS                                  #
+###############################################################################
+
+HOUSE_COLUMN = "Hogwarts House"
 
 
 ###############################################################################
@@ -53,3 +60,24 @@ def column_values(dataset: pd.DataFrame, name: str) -> np.ndarray:
     """
     column = dataset[name]
     return column.dropna().to_numpy()
+
+
+def split_by_house(dataset: pd.DataFrame) -> dict[str, pd.DataFrame]:
+    """
+    Splits the students by Hogwarts house, leaving out those without one.
+    The houses are sorted, so that each one keeps the same color on every
+    plot. Raises ValueError if the house column is missing or empty.
+
+    @param dataset  the dataset to split
+    @return         the students of each house, by house name
+    """
+    if HOUSE_COLUMN not in dataset.columns:
+        raise ValueError(f"no {HOUSE_COLUMN} column")
+
+    houses = sorted(set(dataset[HOUSE_COLUMN].dropna()))
+    if not houses:
+        raise ValueError(f"the {HOUSE_COLUMN} column is empty")
+
+    return {
+        house: dataset[dataset[HOUSE_COLUMN] == house] for house in houses
+    }
