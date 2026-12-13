@@ -4,3 +4,5 @@ datasets/
 .venv/
 .mypy_cache/
 __pycache__/
+
+*.png

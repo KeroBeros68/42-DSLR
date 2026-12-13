@@ -85,7 +85,7 @@ def main() -> None:
     figure.supxlabel("Score")
     figure.supylabel("Density")
     figure.tight_layout()
-    figure.savefig("output.png")
+    figure.savefig("histogram.png")
 
 
 if __name__ == "__main__":
