@@ -163,3 +163,47 @@ def percentile(values: Collection[float], percent: float) -> float:
     fraction = position - lower_index
 
     return lower + fraction * (upper - lower)
+
+
+################### RELATIONS BETWEEN SERIES ###################
+
+def pearson_correlation(
+    x_values: Collection[float], y_values: Collection[float]
+) -> float:
+    """
+    Measures how linearly two series move together, from -1 (one goes
+    down when the other goes up) to 1 (they go up together); 0 means no
+    linear link. The series are paired by position: the i-th x and the
+    i-th y belong to the same individual. Returns NaN with fewer than 2
+    pairs, or if a series is constant. Raises ValueError if the series
+    do not have the same length.
+
+    @param x_values  the first series
+    @param y_values  the second series, as long as the first
+    @return          the correlation, between -1 and 1
+    """
+    if count(x_values) != count(y_values):
+        raise ValueError(
+            f"series must have the same length, got {count(x_values)} "
+            f"and {count(y_values)}"
+        )
+
+    if not _has_at_least(x_values, 2):
+        return math.nan
+
+    x_spread = std(x_values)
+    y_spread = std(y_values)
+    if x_spread == 0 or y_spread == 0:
+        return math.nan
+
+    x_mean = mean(x_values)
+    y_mean = mean(y_values)
+
+    deviation_products = 0.0
+    for x, y in zip(x_values, y_values):
+        deviation_products += (x - x_mean) * (y - y_mean)
+
+    # Same m - 1 as in std, so that a series against itself gives exactly 1.
+    covariance = deviation_products / (count(x_values) - 1)
+
+    return covariance / (x_spread * y_spread)

@@ -178,6 +178,95 @@ class TestPercentile(unittest.TestCase):
         self.assertEqual(values, [3, 1, 2])
 
 
+##################### PEARSON CORRELATION ######################
+
+class TestPearsonCorrelation(unittest.TestCase):
+    """Checks the linear correlation between two paired series."""
+
+    def test_series_against_itself_is_one(self) -> None:
+        self.assertAlmostEqual(
+            stats.pearson_correlation(SAMPLE, SAMPLE), 1.0
+        )
+
+    def test_increasing_line_is_one(self) -> None:
+        y_values = [2 * x + 3 for x in SAMPLE]
+        self.assertAlmostEqual(
+            stats.pearson_correlation(SAMPLE, y_values), 1.0
+        )
+
+    def test_decreasing_line_is_minus_one(self) -> None:
+        # Same shape as Astronomy against Defense Against the Dark Arts.
+        y_values = [-x / 100 for x in SAMPLE]
+        self.assertAlmostEqual(
+            stats.pearson_correlation(SAMPLE, y_values), -1.0
+        )
+
+    def test_hand_computed_value(self) -> None:
+        # Deviation products sum to 3, so the covariance is 3 / 3 = 1;
+        # both variances are 5 / 3, so the correlation is 1 / (5 / 3).
+        self.assertAlmostEqual(
+            stats.pearson_correlation([1, 2, 3, 4], [2, 1, 4, 3]), 0.6
+        )
+
+    def test_two_pairs_use_the_same_denominator_as_std(self) -> None:
+        # Dividing the covariance by m instead of m - 1 would give 0.5.
+        self.assertAlmostEqual(
+            stats.pearson_correlation([1, 2], [3, 4]), 1.0
+        )
+
+    def test_order_of_the_series_does_not_matter(self) -> None:
+        x_values = [1, 2, 3, 4]
+        y_values = [2, 1, 4, 3]
+        self.assertAlmostEqual(
+            stats.pearson_correlation(x_values, y_values),
+            stats.pearson_correlation(y_values, x_values),
+        )
+
+    def test_unchanged_by_shift_and_positive_scale(self) -> None:
+        x_values = [1, 2, 3, 4]
+        y_values = [2, 1, 4, 3]
+        rescaled = [100 * x - 7 for x in x_values]
+        self.assertAlmostEqual(
+            stats.pearson_correlation(rescaled, y_values),
+            stats.pearson_correlation(x_values, y_values),
+        )
+
+    def test_negative_scale_flips_the_sign(self) -> None:
+        x_values = [1, 2, 3, 4]
+        y_values = [2, 1, 4, 3]
+        flipped = [-x for x in x_values]
+        self.assertAlmostEqual(
+            stats.pearson_correlation(flipped, y_values),
+            -stats.pearson_correlation(x_values, y_values),
+        )
+
+    def test_non_linear_link_is_zero(self) -> None:
+        # y = x squared depends entirely on x, yet not linearly.
+        self.assertAlmostEqual(
+            stats.pearson_correlation([-1, 0, 1], [1, 0, 1]), 0.0
+        )
+
+    def test_fewer_than_two_pairs_is_nan(self) -> None:
+        self.assertTrue(math.isnan(stats.pearson_correlation([], [])))
+        self.assertTrue(math.isnan(stats.pearson_correlation([5], [7])))
+
+    def test_constant_series_is_nan(self) -> None:
+        constant = [4, 4, 4]
+        varying = [1, 2, 3]
+        self.assertTrue(
+            math.isnan(stats.pearson_correlation(constant, varying))
+        )
+        self.assertTrue(
+            math.isnan(stats.pearson_correlation(varying, constant))
+        )
+
+    def test_different_lengths_raise(self) -> None:
+        with self.assertRaises(ValueError):
+            stats.pearson_correlation([1, 2, 3], [1, 2])
+        with self.assertRaises(ValueError):
+            stats.pearson_correlation([], [1])
+
+
 ###############################################################################
 #                                    MAIN                                     #
 ###############################################################################
