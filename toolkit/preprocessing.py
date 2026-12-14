@@ -1,6 +1,8 @@
 """
 Prepares the scores before they reach the model: puts every course on the
-same scale, and fills in the missing scores.
+same scale, fills in the missing scores, and builds the matrix the model
+reads. Training and prediction must prepare the data the same way, so both
+go through this module.
 """
 
 
@@ -12,6 +14,7 @@ from collections.abc import Collection
 import math
 
 import numpy as np
+import pandas as pd
 
 
 ###############################################################################
@@ -39,3 +42,31 @@ def standardize(
     scores = np.asarray(values, dtype=float)
     standardized = (scores - mean) / spread
     return np.where(np.isnan(scores), 0.0, standardized)
+
+
+def build_inputs(
+    dataset: pd.DataFrame,
+    features: list[str],
+    scaling: dict[str, dict[str, float]],
+) -> np.ndarray:
+    """
+    Builds X, the matrix the model reads: one row per student, a first
+    column of 1 for the fictitious score x0 that carries theta0, then one
+    column per feature, standardized with the training statistics. The
+    dataset itself is left untouched. Raises KeyError if a feature is
+    missing from the dataset or from the scaling.
+
+    @param dataset   the students, with their raw scores
+    @param features  the courses to use, in the order of the weights
+    @param scaling   the "mean" and "std" of each course in the training set
+    @return          X, of shape (students, 1 + features)
+    """
+    columns = [
+        standardize(
+            dataset[feature],
+            scaling[feature]["mean"],
+            scaling[feature]["std"],
+        )
+        for feature in features
+    ]
+    return np.column_stack([np.ones(len(dataset)), *columns])

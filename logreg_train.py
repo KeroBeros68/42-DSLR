@@ -16,7 +16,7 @@ import numpy as np
 from toolkit.cli import TRAINING_DATASET, exit_with_error, load_dataset
 from toolkit.loader import HOUSE_COLUMN, column_values, split_by_house
 from toolkit.logistic import MODEL_FILE, sigmoid
-from toolkit.preprocessing import standardize
+from toolkit.preprocessing import build_inputs
 from toolkit.stats import mean, std
 
 
@@ -126,20 +126,7 @@ def main() -> None:
             "std": std(course_scores),
         }
 
-    for feature, statistics in scaling.items():
-        dataset[feature] = standardize(
-            dataset[feature], statistics["mean"], statistics["std"]
-        )
-
-    # X in the formulas: one row per student, a first column of 1 for the
-    # fictitious score x0 that carries theta0, then one per feature.
-    inputs = np.concatenate(
-        (
-            np.ones([len(dataset), 1]),
-            dataset[FEATURES].to_numpy(dtype=float),
-        ),
-        axis=1,
-    )
+    inputs = build_inputs(dataset, FEATURES, scaling)
 
     # One-vs-all: one model per house, each trained on its own.
     weights = {}
