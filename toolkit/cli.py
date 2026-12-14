@@ -41,18 +41,18 @@ def exit_with_error(message: str) -> NoReturn:
     sys.exit(f"{program}: error: {message}")
 
 
-def load_dataset(
+def create_parser(
     description: str, default_path: str | None = None
-) -> pd.DataFrame:
+) -> argparse.ArgumentParser:
     """
-    Reads the path of the dataset from the command line, then loads it.
-    Stops the program if the file cannot be loaded; argparse itself stops
-    it, with exit code 2, if the arguments are wrong.
+    Creates the command line parser of a program that reads a dataset, with
+    its first argument, "file". The program may add its own arguments
+    before parsing.
 
     @param description   what the program does, shown by --help
     @param default_path  the dataset used when none is given, or None to
                          make the argument required
-    @return              the loaded dataset
+    @return              the parser, not run yet
     """
     parser = argparse.ArgumentParser(description=description)
     if default_path is None:
@@ -64,9 +64,35 @@ def load_dataset(
             default=default_path,
             help=f"path of the CSV dataset (default: {default_path})",
         )
-    args = parser.parse_args()
+    return parser
 
+
+def load_or_exit(path: str) -> pd.DataFrame:
+    """
+    Loads a dataset, or stops the program with a message if it cannot.
+
+    @param path  the path of the CSV file
+    @return      the loaded dataset
+    """
     try:
-        return load(args.file)
+        return load(path)
     except (OSError, ValueError) as error:
         exit_with_error(str(error))
+
+
+def load_dataset(
+    description: str, default_path: str | None = None
+) -> pd.DataFrame:
+    """
+    Reads the path of the dataset from the command line, then loads it: the
+    shortcut for programs that take no other argument. Stops the program if
+    the file cannot be loaded; argparse itself stops it, with exit code 2,
+    if the arguments are wrong.
+
+    @param description   what the program does, shown by --help
+    @param default_path  the dataset used when none is given, or None to
+                         make the argument required
+    @return              the loaded dataset
+    """
+    args = create_parser(description, default_path).parse_args()
+    return load_or_exit(args.file)
