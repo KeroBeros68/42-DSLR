@@ -14,7 +14,7 @@ import pandas as pd
 from toolkit.cli import TRAINING_DATASET, exit_with_error, load_dataset
 from toolkit.loader import HOUSE_COLUMN
 from toolkit.logistic import FEATURES, predict_houses, train_model
-from toolkit.stats import mean, minimum
+from toolkit.stats import count, mean, minimum
 
 
 ###############################################################################
@@ -121,23 +121,32 @@ def show_mistakes(dataset: pd.DataFrame, mistakes: pd.DataFrame) -> None:
         print("no mistake")
         return
 
-    # A student can be in the validation part of several splits.
-    by_student = mistakes.groupby(level=0).agg(
-        true=("true", "first"),
-        predicted=("predicted", "first"),
-        splits=("true", "size"),
-        missing=("missing", "first"),
-    )
+    # A student can be in the validation part of several splits: one row
+    # per student, counting the splits with the toolkit, not pandas.
+    rows = {}
+    for index, student_mistakes in mistakes.groupby(level=0):
+        first_mistake = student_mistakes.iloc[0]
+        rows[index] = {
+            "true": first_mistake["true"],
+            "predicted": first_mistake["predicted"],
+            "splits": count(student_mistakes.index),
+            "missing": first_mistake["missing"],
+        }
+    by_student = pd.DataFrame.from_dict(rows, orient="index")
+    by_student.index.name = mistakes.index.name
     by_student = by_student.sort_values("splits", ascending=False)
     print(f"\n{len(by_student)} students wrongly predicted:")
     print(by_student.to_string())
 
+    # 1 for a student with a gap, 0 otherwise: the mean is the share.
     with_gap_overall = dataset[FEATURES].isna().any(axis=1)
     with_gap_mistakes = by_student["missing"] != ""
+    share_overall = mean(with_gap_overall.to_numpy(dtype=float))
+    share_mistakes = mean(with_gap_mistakes.to_numpy(dtype=float))
     print(
         f"\nstudents with a missing score: "
-        f"{with_gap_overall.mean():.1%} of all, "
-        f"{with_gap_mistakes.mean():.1%} of the wrongly predicted"
+        f"{share_overall:.1%} of all, "
+        f"{share_mistakes:.1%} of the wrongly predicted"
     )
 
 
