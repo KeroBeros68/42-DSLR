@@ -21,8 +21,6 @@ from toolkit.logistic import MODEL_FILE, predict_houses
 #                                  CONSTANTS                                  #
 ###############################################################################
 
-TEST_DATASET = "datasets/dataset_test.csv"
-
 # The answer expected by the subject: "Index,Hogwarts House", one row per
 # student.
 PREDICTIONS_FILE = "houses.csv"
@@ -74,16 +72,13 @@ def read_model(path: str) -> dict:
 
 def main() -> None:
     """Loads the dataset given as argument and predicts its houses."""
+    # Both required, as in the subject: the dataset, then the weights.
     parser = create_parser(
-        "Predict the Hogwarts house of every student of a dataset.",
-        TEST_DATASET,
+        "Predict the Hogwarts house of every student of a dataset."
     )
     parser.add_argument(
         "model",
-        nargs="?",
-        default=MODEL_FILE,
-        help=f"path of the model saved by logreg_train "
-        f"(default: {MODEL_FILE})",
+        help=f"path of the model saved by logreg_train ({MODEL_FILE})",
     )
     args = parser.parse_args()
     dataset = load_or_exit(args.file)
