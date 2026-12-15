@@ -31,18 +31,24 @@ Index,Hogwarts House
 ```
 
 Every statistic is written from scratch: count, mean, standard deviation,
-minimum, maximum, percentiles and the Pearson correlation never come from a
-library. pandas reads the CSV and holds the tables, matplotlib only draws,
+minimum, maximum, percentiles, variance, skewness, kurtosis and the Pearson
+correlation never come from a library. pandas reads the CSV and holds the tables, matplotlib only draws,
 and numpy does the matrix products of the gradient descent.
 
 | Subject program | What it does |
 |---|---|
-| **describe** | Count, mean, std, min, quartiles and max of every numerical course |
+| **describe** | Count, mean, std, min, quartiles and max of every numerical course, and six more fields |
 | **histogram** | The score distribution of each house, for every course |
 | **scatter_plot** | The two most similar courses, found by computing every correlation |
 | **pair_plot** | A scatter plot matrix of all the courses, to choose the features |
 | **logreg_train** | Trains one model per house by gradient descent, saves `model.json` |
 | **logreg_predict** | Sorts the students of a dataset, writes `houses.csv` |
+
+The bonuses of the subject:
+
+| Subject bonus | What it does |
+|---|---|
+| **More fields in describe** | Missing, Range, IQR, Variance, Skewness and Kurtosis: how many scores are missing, how wide the scores spread, and the shape of their distribution |
 
 On top of them:
 
@@ -50,7 +56,7 @@ On top of them:
 |---|---|
 | **Validation** | `validate.py`: trains on 80 % of the students and measures on the other 20 %, over 10 shuffles, then lists the students wrongly sorted |
 | **Correlation search** | `scatter_plot` does not hardcode its answer: it computes the 78 correlations and plots the strongest |
-| **Unit tests** | 106 tests with `unittest`: statistics, loading, preprocessing, sigmoid, prediction |
+| **Unit tests** | 145 tests with `unittest`: statistics, the describe table, loading, preprocessing, sigmoid, prediction |
 | **Error handling** | Missing file, empty dataset, missing column or corrupted model: a message and exit status `1`, never a traceback |
 | **Code quality** | `flake8` clean, type hints and a docstring on every function |
 
@@ -70,6 +76,25 @@ $$
 The standard deviation divides by $m - 1$, as pandas does: the scores are a
 sample of all the possible students. A percentile is read in the sorted
 scores, with a linear interpolation between the two closest values.
+
+The extra fields of `describe` measure the spread and the shape:
+
+| Field | Formula | What it tells |
+|---|---|---|
+| Missing | rows $-$ Count | the scores that are not there |
+| Range | $\max - \min$ | the full width of the scores |
+| IQR | $Q_3 - Q_1$ | the width of the middle half: one extreme score barely moves it |
+| Variance | $s^2$ | the spread, squared |
+| Skewness | $\frac{1}{m} \sum z_i^3$ | is one tail longer? $0$ if symmetric, $> 0$ for a long tail of high scores |
+| Kurtosis | $\frac{1}{m} \sum z_i^4 - 3$ | how heavy are the tails? $0$ for a normal curve, $< 0$ for a flat shape or two bumps |
+
+with $z_i = (x_i - \bar{x}) / s$, the standardized scores. The cube keeps
+the sign of each distance, so the longer tail wins; the fourth power is
+always positive and makes the far scores weigh much more than the close
+ones. A normal curve gives exactly $3$ for the mean of $z^4$: removing it
+makes the normal curve the reference, $0$.
+
+![Skewness and kurtosis](assets/shape_statistics.png)
 
 ### 🔗 Correlation
 
@@ -198,7 +223,7 @@ the scale it learnt.
 ├── toolkit/
 │   ├── cli.py            # arguments, loading, errors: the only module that exits
 │   ├── loader.py         # CSV reading, numerical columns, split by house
-│   ├── stats.py          # count, mean, std, min, max, percentile, correlation
+│   ├── stats.py          # count, mean, std, min, max, percentiles, shape, correlation
 │   ├── plots.py          # histogram and scatter plot of one course, by house
 │   ├── preprocessing.py  # standardization, matrix X
 │   └── logistic.py       # features, sigmoid, gradient descent, prediction
@@ -231,25 +256,48 @@ nothing from the training set:
 
 ### 🔍 Data analysis
 
-`describe` keeps the numerical columns, computes the eight statistics of
+`describe` keeps the numerical columns, computes the fourteen statistics of
 each with the toolkit, and prints them as a table:
 
 ```
 $ python3 describe.py datasets/dataset_train.csv
-          Arithmancy    Astronomy    Herbology  Defense Against the Dark Arts   Divination
-Count    1566.000000  1568.000000  1567.000000                    1569.000000  1561.000000
-Mean    49634.570243    39.797131     1.141020                      -0.387863     3.153910
-Std     16679.806036   520.298268     5.219682                       5.212794     4.155301
-Min    -24370.000000  -966.740546   -10.295663                     -10.162119    -8.727000
-25%     38511.500000  -489.551387    -4.308182                      -5.259095     3.099000
-50%     49013.500000   260.289446     3.469012                      -2.589342     4.624000
-75%     60811.250000   524.771949     5.419183                       4.904680     5.667000
-Max    104956.000000  1016.211940    11.612895                       9.667405    10.032000
+               Arithmancy     Astronomy   Herbology  Defense Against the Dark Arts  Divination
+Count         1566.000000   1568.000000 1567.000000                    1569.000000 1561.000000
+Missing         34.000000     32.000000   33.000000                      31.000000   39.000000
+Mean         49634.570243     39.797131    1.141020                      -0.387863    3.153910
+Std          16679.806036    520.298268    5.219682                       5.212794    4.155301
+Min         -24370.000000   -966.740546  -10.295663                     -10.162119   -8.727000
+25%          38511.500000   -489.551387   -4.308182                      -5.259095    3.099000
+50%          49013.500000    260.289446    3.469012                      -2.589342    4.624000
+75%          60811.250000    524.771949    5.419183                       4.904680    5.667000
+Max         104956.000000   1016.211940   11.612895                       9.667405   10.032000
+Range       129326.000000   1982.952486   21.908558                      19.829525   18.759000
+IQR          22299.750000   1014.323336    9.727365                      10.163775    2.568000
+Variance 278215929.383881 270710.287273   27.245080                      27.173218   17.266526
+Skewness        -0.041879     -0.094544   -0.397998                       0.093168   -1.377873
+Kurtosis         0.257625     -1.710395   -1.391973                      -1.710617    0.570251
 ```
 
-The `Count` row already shows that every course but Charms and Flying has
-missing scores (30 to 43 out of 1600). The `Index` column is used as row
-labels, not as data: its mean would mean nothing.
+The `Missing` row shows that every course but Charms and Flying has missing
+scores (30 to 43 out of 1600, History of Magic the most). The statistics
+only use the scores that are there, so `Count` + `Missing` is always 1600.
+The table is printed with a fixed format: the variance of Arithmancy would
+otherwise switch its whole column to scientific notation. The `Index`
+column is used as row labels, not as data: its mean would mean nothing.
+
+The shape fields already find what the plots show:
+
+| Course | Skewness | Kurtosis | Reading |
+|---|---|---|---|
+| Care of Magical Creatures | -0.06 | 0.00 | A normal curve: the same in every house, the homogeneous course |
+| Herbology | -0.40 | -1.39 | Two bumps of similar size: the houses split in two groups |
+| Divination | -1.38 | +0.57 | A small group far below the others: the Slytherins, around -5 |
+| Flying | +0.88 | -0.15 | A group far above the others: the Gryffindors, around 190 |
+
+Two bumps do not always give a negative kurtosis. In Herbology, the mean
+falls between two groups of similar size, so no score is very far from it.
+In Divination, 81 % of the students are close to the mean and the 19 % of
+Slytherins are far below: a small, distant group weighs like a heavy tail.
 
 ### 🎨 Data visualization
 
@@ -455,8 +503,9 @@ logreg_train.py: error: the Hogwarts House column is empty
 python3 -m unittest
 ```
 
-106 unit tests, from the root of the repository: every statistic against
-hand-computed values and their edge cases (no value, NaN, a single value),
+145 unit tests, from the root of the repository: every statistic against
+hand-computed values and their edge cases (no value, NaN, a single value,
+all values equal), the rows of the describe table and its missing values,
 the correlation, the split by house, the standardization and the matrix
 $X$, the sigmoid and its derivative, and the prediction on a small model
 whose probabilities are computed by hand.
@@ -523,6 +572,7 @@ and the split of the validation were written by the author.
 At the author's explicit request, it also wrote the unit tests, the
 docstrings and section banners, the skeletons of the programs, some
 toolkit refactors (the command line module, moving the training and the
-prediction into the toolkit) and this README. Every change was
+prediction into the toolkit), the missing values row of describe and this
+README. Every change was
 read, tested and can be explained by the author. All final decisions, and
 responsibility for the code, remain with the author.
