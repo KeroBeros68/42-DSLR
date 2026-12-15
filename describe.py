@@ -8,12 +8,23 @@
 from functools import partial
 import shutil
 
-import numpy as np
 import pandas as pd
 
 from toolkit.cli import exit_with_error, load_dataset
 from toolkit.loader import column_values, numeric_columns
-from toolkit.stats import count, maximum, mean, minimum, percentile, std
+from toolkit.stats import (
+    count,
+    interquartile_range,
+    kurtosis,
+    maximum,
+    mean,
+    minimum,
+    percentile,
+    skewness,
+    std,
+    value_range,
+    variance,
+)
 
 
 ###############################################################################
@@ -30,6 +41,11 @@ STATISTICS = {
     "50%": partial(percentile, percent=50),
     "75%": partial(percentile, percent=75),
     "Max": maximum,
+    "Range": value_range,
+    "IQR": interquartile_range,
+    "Variance": variance,
+    "Skewness": skewness,
+    "Kurtosis": kurtosis,
 }
 
 
@@ -37,14 +53,25 @@ STATISTICS = {
 #                                   HELPERS                                   #
 ###############################################################################
 
-def describe_column(values: np.ndarray) -> dict[str, float]:
+def describe_column(dataset: pd.DataFrame, name: str) -> dict[str, float]:
     """
-    Computes every statistic of the table for one column.
+    Computes every statistic of the table for one column, plus the number
+    of missing values, shown right after the count. The statistics only
+    see the values that are there.
 
-    @param values  the values of the column, with no NaN
-    @return        each statistic, by label, in display order
+    @param dataset  the dataset holding the column
+    @param name     the name of the column
+    @return         each statistic, by label, in display order
     """
-    return {label: compute(values) for label, compute in STATISTICS.items()}
+    values = column_values(dataset, name)
+    statistics = {
+        label: compute(values) for label, compute in STATISTICS.items()
+    }
+
+    # count goes through every row, NaN included: the whole column minus
+    # the values that are there gives the missing ones.
+    missing = count(dataset[name]) - count(values)
+    return {"Count": statistics.pop("Count"), "Missing": missing, **statistics}
 
 
 ###############################################################################
@@ -62,12 +89,15 @@ def main() -> None:
         exit_with_error("no numeric column in the dataset")
 
     statistics = {
-        column: describe_column(column_values(dataset, column))
-        for column in columns
+        column: describe_column(dataset, column) for column in columns
     }
     width = shutil.get_terminal_size().columns
+    # A fixed format: a huge value (the variance of Arithmancy) would
+    # otherwise switch its whole column to scientific notation.
     with pd.option_context(
-        "display.max_columns", None, "display.width", width
+        "display.max_columns", None,
+        "display.width", width,
+        "display.float_format", "{:.6f}".format,
     ):
         print(pd.DataFrame(statistics))
 

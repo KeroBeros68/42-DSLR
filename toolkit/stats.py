@@ -94,6 +94,17 @@ def std(values: Collection[float]) -> float:
     return math.sqrt(squared_diffs / (count(values) - 1))
 
 
+def variance(values: Collection[float]) -> float:
+    """
+    Computes the sample variance: the standard deviation squared, so also
+    divided by m - 1. Returns NaN if there are fewer than two values.
+
+    @param values  the values to measure
+    @return        their variance
+    """
+    return std(values) ** 2
+
+
 ####################### ORDER STATISTICS #######################
 
 def minimum(values: Collection[float]) -> float:
@@ -163,6 +174,75 @@ def percentile(values: Collection[float], percent: float) -> float:
     fraction = position - lower_index
 
     return lower + fraction * (upper - lower)
+
+
+def value_range(values: Collection[float]) -> float:
+    """
+    Computes the distance between the largest and the smallest value.
+    Returns NaN if there are no values.
+
+    @param values  the values to measure
+    @return        the maximum minus the minimum
+    """
+    return maximum(values) - minimum(values)
+
+
+def interquartile_range(values: Collection[float]) -> float:
+    """
+    Computes the width of the middle half of the values, from the 25th to
+    the 75th percentile: unlike the range, extreme values barely move it.
+    Returns NaN if there are no values.
+
+    @param values  the values to measure
+    @return        the 75th percentile minus the 25th
+    """
+    return percentile(values, 75) - percentile(values, 25)
+
+
+############################ SHAPE #############################
+
+def skewness(values: Collection[float]) -> float:
+    """
+    Measures the asymmetry of the values: 0 when they are symmetric around
+    the mean, positive with a long tail of large values, negative with a
+    long tail of small ones. Defined as the mean of the cubed standardized
+    values, (1/m) * sum(((x - mean) / std) ** 3), with the sample std of
+    this module (divided by m - 1). Returns NaN with fewer than two values
+    or when they are all equal (no spread to standardize by).
+
+    @param values  the values to measure
+    @return        their skewness
+    """
+    spread = std(values)
+    if math.isnan(spread) or spread == 0:
+        return math.nan
+
+    average = mean(values)
+    cubed_scores = [((value - average) / spread) ** 3 for value in values]
+    return total(cubed_scores) / count(values)
+
+
+def kurtosis(values: Collection[float]) -> float:
+    """
+    Measures how heavy the tails are, compared with a normal curve: 0 for
+    a normal curve, positive when a few values lie very far from the mean,
+    negative when none does (a flat shape, or two bumps). Defined as the
+    mean of the standardized values to the fourth power, minus 3, the
+    value of a normal curve: (1/m) * sum(((x - mean) / std) ** 4) - 3,
+    with the sample std of this module (divided by m - 1). Returns NaN
+    with fewer than two values or when they are all equal.
+
+    @param values  the values to measure
+    @return        their excess kurtosis
+    """
+    spread = std(values)
+    if math.isnan(spread) or spread == 0:
+        return math.nan
+
+    average = mean(values)
+    fourth_powers = [((value - average) / spread) ** 4 for value in values]
+    # A normal curve gives 3: removing it makes the normal curve the 0.
+    return total(fourth_powers) / count(values) - 3
 
 
 ################### RELATIONS BETWEEN SERIES ###################
