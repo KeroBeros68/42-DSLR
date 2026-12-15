@@ -12,10 +12,10 @@ by **gradient descent**, and finally sorts the students of a test set.
 ```
 $ python3 logreg_train.py datasets/dataset_train.csv
 Gryffindor
-  iteration    0: cost 0.6931
-  iteration  100: cost 0.0959
+  epoch    0: cost 0.6280
+  epoch  100: cost 0.0954
   ...
-  iteration  900: cost 0.0497
+  epoch  900: cost 0.0497
 Hufflepuff
   ...
 Model saved to model.json
@@ -49,6 +49,8 @@ The bonuses of the subject:
 | Subject bonus | What it does |
 |---|---|
 | **More fields in describe** | Missing, Range, IQR, Variance, Skewness and Kurtosis: how many scores are missing, how wide the scores spread, and the shape of their distribution |
+| **Stochastic gradient descent** | `logreg_train.py --batch-size 1`: one step per student, the students shuffled at each epoch |
+| **Mini-batch gradient descent** | `logreg_train.py --batch-size 32`: one step per group of students; the batch descent of the mandatory part is the default |
 
 On top of them:
 
@@ -56,7 +58,7 @@ On top of them:
 |---|---|
 | **Validation** | `validate.py`: trains on 80 % of the students and measures on the other 20 %, over 10 shuffles, then lists the students wrongly sorted |
 | **Correlation search** | `scatter_plot` does not hardcode its answer: it computes the 78 correlations and plots the strongest |
-| **Unit tests** | 145 tests with `unittest`: statistics, the describe table, loading, preprocessing, sigmoid, prediction |
+| **Unit tests** | 173 tests with `unittest`: statistics, the describe table, the command line, loading, preprocessing, the three gradient descents, prediction |
 | **Error handling** | Missing file, empty dataset, missing column or corrupted model: a message and exit status `1`, never a traceback |
 | **Code quality** | `flake8` clean, type hints and a docstring on every function |
 
@@ -159,8 +161,33 @@ $$
 $$
 
 $X$ has one row per student and a first column of $1$, so that $\theta_0$
-is learnt like the other weights. The whole training set is used at each
-step (batch gradient descent): $\alpha = 0.1$, 1000 iterations.
+is learnt like the other weights. By default, the whole training set is
+used at each step (batch gradient descent): $\alpha = 0.1$, 1000 steps.
+
+### 🎲 Batch, stochastic and mini-batch
+
+The three descents differ by one thing only: how many students each step
+looks at. Each **epoch** shuffles the students, cuts them into batches of
+$b$ students, and takes one step per batch $B$, along the gradient of that
+batch alone:
+
+$$
+\theta \leftarrow \theta - \alpha \, \frac{1}{|B|} X_B^\top (h_B - y_B)
+$$
+
+| Descent | Batch size $b$ | Steps per epoch (1600 students) | Default epochs |
+|---|---|---|---|
+| Batch | 1600 | 1 | 1000 |
+| Mini-batch | 32 | 50 | 20 |
+| Stochastic (SGD) | 1 | 1600 | 20 |
+
+A step on one student is quick but noisy: that student may be atypical, so
+the cost goes down in zigzags. Many more steps per epoch make up for it, so
+the smaller the batch, the fewer epochs are needed. The students are
+shuffled before each epoch (with a fixed seed, for the same model at every
+run), so that they never pull the weights in the same order; a row of $X$
+and its label in $y$ are moved together. The last batch may be smaller: its
+gradient is divided by its own size.
 
 ### 🏠 One-vs-all
 
@@ -221,7 +248,7 @@ the scale it learnt.
 ├── logreg_predict.py     # sorts the students, writes houses.csv
 ├── validate.py           # accuracy on held-out students, mistakes report
 ├── toolkit/
-│   ├── cli.py            # arguments, loading, errors: the only module that exits
+│   ├── cli.py            # arguments and their checks, loading, errors: the only module that exits
 │   ├── loader.py         # CSV reading, numerical columns, split by house
 │   ├── stats.py          # count, mean, std, min, max, percentiles, shape, correlation
 │   ├── plots.py          # histogram and scatter plot of one course, by house
@@ -369,15 +396,30 @@ back gives exactly the same accuracy.
 `logreg_train` computes the mean and standard deviation of each feature,
 builds $X$, and runs 1000 steps of gradient descent for each house, from
 weights all at $0$ (a probability of $0.5$ for everyone, a cost of
-$\log 2 \approx 0.6931$). The cost is printed every 100 steps and goes
-down:
+$\log 2 \approx 0.6931$). The cost, on every student, is printed ten times,
+after each reported epoch, and goes down:
 
-| House | Cost at step 0 | Cost after 1000 steps |
+| House | Cost after epoch 0 | Cost after 1000 epochs |
 |---|---|---|
-| Gryffindor | 0.6931 | 0.0491 |
-| Hufflepuff | 0.6931 | 0.0617 |
-| Ravenclaw | 0.6931 | 0.0706 |
-| Slytherin | 0.6931 | 0.0506 |
+| Gryffindor | 0.6280 | 0.0491 |
+| Hufflepuff | 0.6571 | 0.0617 |
+| Ravenclaw | 0.6360 | 0.0706 |
+| Slytherin | 0.6504 | 0.0506 |
+
+The three descents on the whole training set:
+
+| Command | Steps per house | Final cost (Gryffindor) | Training accuracy | Time |
+|---|---|---|---|---|
+| `logreg_train.py` (batch) | 1000 | 0.0491 | 98.19 % | 0.24 s |
+| `logreg_train.py --batch-size 32` | 1000 | 0.0491 | 98.19 % | 0.06 s |
+| `logreg_train.py --batch-size 1` (SGD) | 32 000 | 0.0438 | 98.19 % | 1.20 s |
+
+They reach close weights, give the same accuracy on the 10 validation
+shuffles (98.41 % on average, 97.19 % at worst), and the same 400
+predictions on the test set. The mini-batch is the fastest: as many steps
+as the batch, each on 32 students instead of 1600. After a single epoch,
+the SGD already shows a cost of 0.048, where the batch descent needs about
+300 steps: one epoch of SGD is 1600 steps.
 
 The weights learnt, on standardized scores (the sign gives the direction,
 the size the strength):
@@ -469,13 +511,20 @@ python3 describe.py <dataset>
 python3 histogram.py [dataset]       # saves histogram.png
 python3 scatter_plot.py [dataset]    # saves scatter.png
 python3 pair_plot.py [dataset]       # saves pair_plot.png
-python3 logreg_train.py [dataset]    # saves model.json
+python3 logreg_train.py [dataset] [--batch-size N] [--epochs N]   # saves model.json
 python3 logreg_predict.py <dataset> <model>   # saves houses.csv
 python3 validate.py [dataset]
 ```
 
-An argument in `[ ]` is optional and defaults to
-`datasets/dataset_train.csv`. For the subject:
+An argument in `[ ]` is optional; a dataset defaults to
+`datasets/dataset_train.csv`.
+
+| Option of `logreg_train` | Meaning |
+|---|---|
+| `--batch-size N` | students per step: `1` for the stochastic gradient descent, a few dozen for the mini-batch one (default: all of them, the batch descent) |
+| `--epochs N` | passes over the students (default: 1000 with all the students in one batch, 20 with smaller batches) |
+
+For the subject:
 
 ```bash
 python3 logreg_train.py datasets/dataset_train.csv
@@ -486,7 +535,7 @@ python3 logreg_predict.py datasets/dataset_test.csv model.json
 |---|---|
 | `0` | done |
 | `1` | the dataset or the model cannot be used (missing, empty, not a CSV, missing column, corrupted model, file not writable) |
-| `2` | wrong use: missing or extra arguments |
+| `2` | wrong use: missing or extra arguments, an option that is not a whole number of at least 1 |
 
 ```
 $ python3 logreg_predict.py datasets/dataset_test.csv
@@ -503,9 +552,12 @@ logreg_train.py: error: the Hogwarts House column is empty
 python3 -m unittest
 ```
 
-145 unit tests, from the root of the repository: every statistic against
+173 unit tests, from the root of the repository: every statistic against
 hand-computed values and their edge cases (no value, NaN, a single value,
 all values equal), the rows of the describe table and its missing values,
+the checks of the command line options, the three gradient descents (a
+step computed by hand, the shuffle, the smaller last batch, the default
+epochs),
 the correlation, the split by house, the standardization and the matrix
 $X$, the sigmoid and its derivative, and the prediction on a small model
 whose probabilities are computed by hand.
@@ -527,8 +579,9 @@ uvx flake8 .
 - **Missing scores become the mean**: the course is then simply ignored for
   that student. A missing Defense could be rebuilt exactly from Astronomy
   (Defense = Astronomy / -100), but it would fix at most one mistake.
-- **A fixed number of steps**: the gradient descent always runs 1000
-  iterations, with no stopping rule on the cost.
+- **A fixed number of epochs**: the gradient descent runs a set number of
+  epochs, with no stopping rule on the cost, and a constant learning rate:
+  the SGD never slows down to settle exactly on the minimum.
 - **Up to 15 courses in `histogram`**: the figure is a 4 × 4 grid, with one
   cell for the legend.
 - **A large pair plot**: 13 × 13 plots of 1600 points take a few seconds to
@@ -572,7 +625,8 @@ and the split of the validation were written by the author.
 At the author's explicit request, it also wrote the unit tests, the
 docstrings and section banners, the skeletons of the programs, some
 toolkit refactors (the command line module, moving the training and the
-prediction into the toolkit), the missing values row of describe and this
-README. Every change was
+prediction into the toolkit), the missing values row of describe, the
+generic gradient descent with its batch size and epochs options (from the
+author's first stochastic version) and this README. Every change was
 read, tested and can be explained by the author. All final decisions, and
 responsibility for the code, remain with the author.
