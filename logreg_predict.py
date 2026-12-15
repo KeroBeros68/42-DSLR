@@ -10,13 +10,11 @@ saved by logreg_train, and writes the answers to houses.csv.
 
 import json
 
-import numpy as np
 import pandas as pd
 
 from toolkit.cli import create_parser, exit_with_error, load_or_exit
 from toolkit.loader import HOUSE_COLUMN
-from toolkit.logistic import MODEL_FILE, sigmoid
-from toolkit.preprocessing import build_inputs
+from toolkit.logistic import MODEL_FILE, predict_houses
 
 
 ###############################################################################
@@ -91,27 +89,15 @@ def main() -> None:
     dataset = load_or_exit(args.file)
 
     model = read_model(args.model)
-    features = model["features"]
-    weights = model["weights"]
 
-    missing = [feature for feature in features if feature not in dataset]
+    missing = [
+        feature for feature in model["features"] if feature not in dataset
+    ]
     if missing:
         exit_with_error(f"missing in the dataset: {', '.join(missing)}")
 
     # Prepared exactly as for training, with the training statistics.
-    inputs = build_inputs(dataset, features, model["scaling"])
-
-    # One-vs-all: each house's model gives every student a probability;
-    # the student goes to the house whose model is the most confident.
-    houses = list(weights)
-    # One row per house, one column per student.
-    probabilities = np.stack(
-        [sigmoid(inputs @ np.array(weights[house])) for house in houses]
-    )
-    # The row of the highest probability, for each column; the rows follow
-    # the order of houses, so the position gives the house back.
-    best_rows = np.argmax(probabilities, axis=0)
-    predicted_houses = [houses[row] for row in best_rows]
+    predicted_houses = predict_houses(dataset, model)
 
     # The dataset's own index, so that each answer goes to its student.
     predictions = pd.DataFrame(
