@@ -8,3 +8,6 @@ __pycache__/
 *.png
 model.json
 houses.csv
+
+# Plots shown in the README
+!assets/*.png
