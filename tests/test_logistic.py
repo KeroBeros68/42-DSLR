@@ -5,13 +5,27 @@
 #                                   IMPORTS                                   #
 ###############################################################################
 
+import contextlib
+import io
 import math
 import unittest
 
 import numpy as np
 import pandas as pd
 
-from toolkit.logistic import predict_houses, predict_probabilities, sigmoid
+from toolkit.logistic import (
+    BATCHED_EPOCHS,
+    COST_REPORTS,
+    HOUSE_COLUMN,
+    ITERATIONS,
+    LEARNING_RATE,
+    log_loss,
+    predict_houses,
+    predict_probabilities,
+    sigmoid,
+    train_model,
+    train_one_house,
+)
 
 
 ###############################################################################
@@ -72,6 +86,226 @@ class TestSigmoid(unittest.TestCase):
         scores = np.array([-1.0, 0.0, 1.0])
         sigmoid(scores)
         self.assertEqual(scores.tolist(), [-1.0, 0.0, 1.0])
+
+
+####################### TRAIN ONE HOUSE ########################
+
+# Seven students: the house (y = 1) is exactly the ones with a positive
+# score. Labels alternate in the rows, so that a shuffle mixing up rows
+# and labels would wreck the learning.
+SCORES = np.array([2.0, -1.5, 0.5, -2.0, 1.0, -0.5, 1.5])
+SEPARABLE_INPUTS = np.column_stack([np.ones(len(SCORES)), SCORES])
+SEPARABLE_TARGET = (SCORES > 0).astype(float)
+EXPECTED_SIDES = (SCORES > 0).tolist()
+
+
+def train_quietly(**options) -> np.ndarray:
+    """
+    Trains on the separable students without printing the cost.
+
+    @param options  the batch size and the number of epochs
+    @return         the weights learnt
+    """
+    return train_one_house(
+        SEPARABLE_INPUTS, SEPARABLE_TARGET, show_cost=False, **options
+    )
+
+
+class TestTrainOneHouse(unittest.TestCase):
+    """Checks the batch, stochastic and mini-batch gradient descents."""
+
+    def test_one_weight_per_column(self) -> None:
+        self.assertEqual(train_quietly(epochs=3).shape, (2,))
+
+    def test_zero_epochs_keep_the_starting_weights(self) -> None:
+        self.assertEqual(train_quietly(epochs=0).tolist(), [0.0, 0.0])
+
+    def test_hand_computed_batch_step(self) -> None:
+        # Weights at 0: h = 0.5 for both, errors h - y = -0.5 and 0.5.
+        # Gradient: theta0 (-0.5 + 0.5) / 2 = 0, theta1 (2 * -0.5 - 2 *
+        # 0.5) / 2 = -1, so one step gives 0 and alpha * 1.
+        inputs = np.array([[1.0, 2.0], [1.0, -2.0]])
+        weights = train_one_house(
+            inputs, np.array([1.0, 0.0]), epochs=1, show_cost=False
+        )
+        self.assertAlmostEqual(weights[0], 0.0)
+        self.assertAlmostEqual(weights[1], LEARNING_RATE)
+
+    def test_batch_learns_the_house(self) -> None:
+        weights = train_quietly(epochs=500)
+        predicted = sigmoid(SEPARABLE_INPUTS @ weights) > 0.5
+        self.assertEqual(predicted.tolist(), EXPECTED_SIDES)
+
+    def test_stochastic_keeps_each_label_with_its_student(self) -> None:
+        # One student per step, shuffled: still right only if every row
+        # moves with its own label.
+        weights = train_quietly(batch_size=1, epochs=100)
+        predicted = sigmoid(SEPARABLE_INPUTS @ weights) > 0.5
+        self.assertEqual(predicted.tolist(), EXPECTED_SIDES)
+
+    def test_mini_batch_with_a_smaller_last_batch(self) -> None:
+        # 7 students in batches of 3: the last one holds a single student.
+        weights = train_quietly(batch_size=3, epochs=100)
+        predicted = sigmoid(SEPARABLE_INPUTS @ weights) > 0.5
+        self.assertEqual(predicted.tolist(), EXPECTED_SIDES)
+
+    def test_last_batch_is_divided_by_its_own_size(self) -> None:
+        # Three identical students, so the shuffle changes nothing. First
+        # batch of 2: errors -0.5, gradient -0.5, weights 0.1 * 0.5 each.
+        # Last batch of 1: error sigmoid(0.1) - 1, divided by 1, not 2.
+        inputs = np.ones((3, 2))
+        weights = train_one_house(
+            inputs, np.ones(3), batch_size=2, epochs=1, show_cost=False
+        )
+        first_step = LEARNING_RATE * 0.5
+        second_step = LEARNING_RATE * (1 - sigmoid(2 * first_step))
+        self.assertAlmostEqual(weights[0], first_step + second_step)
+        self.assertAlmostEqual(weights[1], first_step + second_step)
+
+    def test_stochastic_shuffles_the_students(self) -> None:
+        # The same steps, one student at a time in the order of the rows,
+        # end elsewhere: the students were visited in another order.
+        in_row_order = np.zeros(2)
+        for row, label in zip(SEPARABLE_INPUTS, SEPARABLE_TARGET):
+            error = sigmoid(row @ in_row_order) - label
+            in_row_order = in_row_order - LEARNING_RATE * error * row
+        shuffled = train_quietly(batch_size=1, epochs=1)
+        self.assertNotEqual(shuffled.tolist(), in_row_order.tolist())
+
+    def test_cost_goes_down_with_more_epochs(self) -> None:
+        for batch_size in (None, 1, 3):
+            with self.subTest(batch_size=batch_size):
+                costs = [
+                    log_loss(
+                        sigmoid(
+                            SEPARABLE_INPUTS
+                            @ train_quietly(batch_size=batch_size, epochs=n)
+                        ),
+                        SEPARABLE_TARGET,
+                    )
+                    for n in (1, 10, 100)
+                ]
+                self.assertGreater(costs[0], costs[1])
+                self.assertGreater(costs[1], costs[2])
+
+    def test_whole_set_batch_is_the_batch_descent(self) -> None:
+        # None, the number of students or more: one step per epoch.
+        expected = train_quietly(epochs=20)
+        for batch_size in (len(SCORES), len(SCORES) + 5):
+            with self.subTest(batch_size=batch_size):
+                weights = train_quietly(batch_size=batch_size, epochs=20)
+                self.assertEqual(weights.tolist(), expected.tolist())
+
+    def test_default_epochs_depend_on_the_batch_size(self) -> None:
+        # One batch of everyone: ITERATIONS steps. Smaller batches take
+        # many steps per epoch: BATCHED_EPOCHS is enough.
+        cases = [
+            (None, ITERATIONS),
+            (len(SCORES), ITERATIONS),
+            (1, BATCHED_EPOCHS),
+            (3, BATCHED_EPOCHS),
+        ]
+        for batch_size, epochs in cases:
+            with self.subTest(batch_size=batch_size):
+                self.assertEqual(
+                    train_quietly(batch_size=batch_size).tolist(),
+                    train_quietly(
+                        batch_size=batch_size, epochs=epochs
+                    ).tolist(),
+                )
+
+    def test_given_epochs_override_the_default(self) -> None:
+        self.assertNotEqual(
+            train_quietly(batch_size=1).tolist(),
+            train_quietly(batch_size=1, epochs=BATCHED_EPOCHS + 5).tolist(),
+        )
+
+    def test_stochastic_differs_from_batch(self) -> None:
+        batch = train_quietly(epochs=5)
+        stochastic = train_quietly(batch_size=1, epochs=5)
+        self.assertNotEqual(batch.tolist(), stochastic.tolist())
+
+    def test_same_seed_gives_the_same_model(self) -> None:
+        first = train_quietly(batch_size=1, epochs=10)
+        second = train_quietly(batch_size=1, epochs=10)
+        self.assertEqual(first.tolist(), second.tolist())
+
+    def test_inputs_are_not_modified(self) -> None:
+        inputs = SEPARABLE_INPUTS.copy()
+        target = SEPARABLE_TARGET.copy()
+        train_one_house(
+            inputs, target, batch_size=1, epochs=3, show_cost=False
+        )
+        self.assertEqual(inputs.tolist(), SEPARABLE_INPUTS.tolist())
+        self.assertEqual(target.tolist(), SEPARABLE_TARGET.tolist())
+
+    def test_shows_the_cost_a_fixed_number_of_times(self) -> None:
+        for epochs in (30, 1000):
+            with self.subTest(epochs=epochs):
+                output = io.StringIO()
+                with contextlib.redirect_stdout(output):
+                    train_one_house(
+                        SEPARABLE_INPUTS, SEPARABLE_TARGET, epochs=epochs
+                    )
+                self.assertEqual(
+                    output.getvalue().count("cost"), COST_REPORTS
+                )
+
+    def test_quiet_training_prints_nothing(self) -> None:
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            train_quietly(batch_size=1, epochs=3)
+        self.assertEqual(output.getvalue(), "")
+
+
+######################### TRAIN MODEL ##########################
+
+# Four students per house, on one course that sets the houses apart.
+CLASSROOM = pd.DataFrame(
+    {
+        HOUSE_COLUMN: ["Gryffindor", "Slytherin"] * 4,
+        "Flying": [9.0, -8.0, 7.5, -9.5, 8.0, -7.0, 10.0, -8.5],
+    }
+)
+
+
+class TestTrainModel(unittest.TestCase):
+    """Checks the one-vs-all training and the options it passes on."""
+
+    def test_one_list_of_weights_per_house(self) -> None:
+        model = train_model(CLASSROOM, ["Flying"], epochs=5, show_cost=False)
+        self.assertEqual(list(model["weights"]), ["Gryffindor", "Slytherin"])
+        for weights in model["weights"].values():
+            self.assertIsInstance(weights, list)
+            self.assertEqual(len(weights), 2)
+
+    def test_scaling_comes_from_the_dataset(self) -> None:
+        model = train_model(CLASSROOM, ["Flying"], epochs=1, show_cost=False)
+        scaling = model["scaling"]["Flying"]
+        # 9 - 8 + 7.5 - 9.5 + 8 - 7 + 10 - 8.5 = 1.5, over 8 students.
+        self.assertAlmostEqual(scaling["mean"], 0.1875)
+        self.assertGreater(scaling["std"], 0)
+
+    def test_passes_the_batch_size_and_epochs_on(self) -> None:
+        batch = train_model(CLASSROOM, ["Flying"], epochs=5, show_cost=False)
+        stochastic = train_model(
+            CLASSROOM, ["Flying"], batch_size=1, epochs=5, show_cost=False
+        )
+        longer = train_model(CLASSROOM, ["Flying"], epochs=6, show_cost=False)
+        self.assertNotEqual(batch["weights"], stochastic["weights"])
+        self.assertNotEqual(batch["weights"], longer["weights"])
+
+    def test_learns_to_sort_the_classroom(self) -> None:
+        for batch_size in (None, 1, 3):
+            with self.subTest(batch_size=batch_size):
+                model = train_model(
+                    CLASSROOM, ["Flying"], batch_size=batch_size,
+                    show_cost=False,
+                )
+                self.assertEqual(
+                    predict_houses(CLASSROOM, model),
+                    CLASSROOM[HOUSE_COLUMN].tolist(),
+                )
 
 
 #################### PREDICT PROBABILITIES #####################

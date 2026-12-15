@@ -11,8 +11,20 @@ logreg_predict.
 
 import json
 
-from toolkit.cli import TRAINING_DATASET, exit_with_error, load_dataset
-from toolkit.logistic import FEATURES, MODEL_FILE, train_model
+from toolkit.cli import (
+    TRAINING_DATASET,
+    create_parser,
+    exit_with_error,
+    load_or_exit,
+    positive_integer,
+)
+from toolkit.logistic import (
+    BATCHED_EPOCHS,
+    FEATURES,
+    ITERATIONS,
+    MODEL_FILE,
+    train_model,
+)
 
 
 ###############################################################################
@@ -21,13 +33,30 @@ from toolkit.logistic import FEATURES, MODEL_FILE, train_model
 
 def main() -> None:
     """Loads the training dataset given as argument and trains the model."""
-    dataset = load_dataset(
+    parser = create_parser(
         "Train a one-vs-all logistic regression on a dataset.",
         TRAINING_DATASET,
     )
+    # Without options: the batch gradient descent of the mandatory part.
+    parser.add_argument(
+        "--batch-size",
+        type=positive_integer,
+        help="students per step: 1 for the stochastic gradient descent, "
+        "a few dozen for the mini-batch one (default: all of them)",
+    )
+    parser.add_argument(
+        "--epochs",
+        type=positive_integer,
+        help=f"passes over the students (default: {ITERATIONS} with all "
+        f"the students in one batch, {BATCHED_EPOCHS} with smaller batches)",
+    )
+    args = parser.parse_args()
+    dataset = load_or_exit(args.file)
 
     try:
-        model = train_model(dataset, FEATURES)
+        model = train_model(
+            dataset, FEATURES, batch_size=args.batch_size, epochs=args.epochs
+        )
     except ValueError as error:
         exit_with_error(str(error))
     except KeyError as error:

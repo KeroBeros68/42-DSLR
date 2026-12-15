@@ -67,6 +67,24 @@ def create_parser(
     return parser
 
 
+def positive_integer(text: str) -> int:
+    """
+    Reads a strictly positive whole number from the command line, for
+    argparse's type=. Raises argparse.ArgumentTypeError otherwise, which
+    argparse shows as a usage error.
+
+    @param text  the argument as typed
+    @return      its value
+    """
+    try:
+        value = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"not a whole number: {text}")
+    if value < 1:
+        raise argparse.ArgumentTypeError(f"must be at least 1, got {value}")
+    return value
+
+
 def load_or_exit(path: str) -> pd.DataFrame:
     """
     Loads a dataset, or stops the program with a message if it cannot.

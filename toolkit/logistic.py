@@ -43,10 +43,21 @@ FEATURES = [
 ]
 
 # The gradient descent: the size of each step (alpha in the formulas), the
-# number of steps, and how often the cost is shown while training.
+# number of passes over the students (epochs), and how many times the cost
+# is shown while training. With every student in one batch, an epoch is a
+# single step.
 LEARNING_RATE = 0.1
 ITERATIONS = 1000
-COST_REPORT_INTERVAL = 100
+COST_REPORTS = 10
+
+# Smaller batches take many steps per epoch: the stochastic and mini-batch
+# descents need far fewer epochs than the batch one (each epoch of SGD is
+# 1600 steps), and 1000 of them would only cost time.
+BATCHED_EPOCHS = 20
+
+# The students are shuffled before each epoch when the batches are smaller
+# than the whole set: a fixed seed gives the same model at every run.
+SHUFFLE_SEED = 42
 
 
 ###############################################################################
@@ -86,38 +97,69 @@ def log_loss(probabilities: np.ndarray, target: np.ndarray) -> float:
 
 
 def train_one_house(
-    inputs: np.ndarray, target: np.ndarray, show_cost: bool = True
+    inputs: np.ndarray,
+    target: np.ndarray,
+    batch_size: int | None = None,
+    epochs: int | None = None,
+    show_cost: bool = True,
 ) -> np.ndarray:
     """
     Learns, by gradient descent, the weights of the model that tells the
-    students of one house from all the others. Shows the cost every
-    COST_REPORT_INTERVAL iterations, if asked: it must go down.
+    students of one house from all the others. Each epoch shuffles the
+    students, cuts them into batches, and takes one step per batch, along
+    the gradient of that batch only: every student at once is the batch
+    gradient descent, one student at a time the stochastic one (SGD), and
+    anything in between the mini-batch one. Shows the cost, on every
+    student, COST_REPORTS times, if asked: it must go down.
 
-    @param inputs     X: one row per student, a first column of 1, then
-                      the standardized features
-    @param target     y: 1 for the students of the house, 0 for the others
-    @param show_cost  whether to print the cost while training
-    @return           the weights, theta0 first, one per column of X
+    @param inputs      X: one row per student, a first column of 1, then
+                       the standardized features
+    @param target      y: 1 for the students of the house, 0 for the others
+    @param batch_size  the number of students per step, or None for all
+    @param epochs      the number of passes over the students, or None for
+                       ITERATIONS with one batch of everyone and
+                       BATCHED_EPOCHS with smaller batches
+    @param show_cost   whether to print the cost while training
+    @return            the weights, theta0 first, one per column of X
     """
     student_count, column_count = inputs.shape
+    if batch_size is None or batch_size > student_count:
+        batch_size = student_count
+    if epochs is None:
+        epochs = ITERATIONS if batch_size == student_count else BATCHED_EPOCHS
+    report_interval = max(1, epochs // COST_REPORTS)
+    generator = np.random.default_rng(SHUFFLE_SEED)
 
     # All at 0: the model starts at a probability of 0.5 for every student.
     weights = np.zeros(column_count)
-    for iteration in range(ITERATIONS):
-        probabilities = sigmoid(inputs @ weights)
-        errors = probabilities - target
-        gradient = inputs.T @ errors / student_count
-        weights = weights - LEARNING_RATE * gradient
+    for epoch in range(epochs):
+        # Shuffle an order, not the data: a row of X and its label in y
+        # must keep the same position. One batch of everyone needs none.
+        order = np.arange(student_count)
+        if batch_size < student_count:
+            order = generator.permutation(student_count)
 
-        if show_cost and iteration % COST_REPORT_INTERVAL == 0:
-            cost = log_loss(probabilities, target)
-            print(f"  iteration {iteration:4d}: cost {cost:.4f}")
+        for start in range(0, student_count, batch_size):
+            batch = order[start:start + batch_size]
+            batch_inputs = inputs[batch]
+            errors = sigmoid(batch_inputs @ weights) - target[batch]
+            # The last batch may be smaller: divide by its own size.
+            gradient = batch_inputs.T @ errors / len(batch)
+            weights = weights - LEARNING_RATE * gradient
+
+        if show_cost and epoch % report_interval == 0:
+            cost = log_loss(sigmoid(inputs @ weights), target)
+            print(f"  epoch {epoch:4d}: cost {cost:.4f}")
 
     return weights
 
 
 def train_model(
-    dataset: pd.DataFrame, features: list[str], show_cost: bool = True
+    dataset: pd.DataFrame,
+    features: list[str],
+    batch_size: int | None = None,
+    epochs: int | None = None,
+    show_cost: bool = True,
 ) -> dict:
     """
     Trains one model per house on the students of a dataset, one-vs-all.
@@ -125,12 +167,16 @@ def train_model(
     Raises ValueError if the house column is missing or empty, and
     KeyError if a feature is not a column of the dataset.
 
-    @param dataset    the training students, with their house
-    @param features   the courses to learn from, in order
-    @param show_cost  whether to print each house and its cost
-    @return           the model: "features", "scaling" (the mean and std
-                      of each feature) and "weights" (a list per house),
-                      ready to be saved as JSON
+    @param dataset     the training students, with their house
+    @param features    the courses to learn from, in order
+    @param batch_size  the number of students per step, or None for all
+                       (see train_one_house)
+    @param epochs      the number of passes over the students, or None for
+                       the default of the batch size
+    @param show_cost   whether to print each house and its cost
+    @return            the model: "features", "scaling" (the mean and std
+                       of each feature) and "weights" (a list per house),
+                       ready to be saved as JSON
     """
     houses = list(split_by_house(dataset))
 
@@ -149,7 +195,14 @@ def train_model(
             print(house)
         target = (dataset[HOUSE_COLUMN] == house).to_numpy(dtype=float)
         # JSON knows lists, not numpy arrays.
-        weights[house] = train_one_house(inputs, target, show_cost).tolist()
+        house_weights = train_one_house(
+            inputs,
+            target,
+            batch_size=batch_size,
+            epochs=epochs,
+            show_cost=show_cost,
+        )
+        weights[house] = house_weights.tolist()
 
     return {"features": list(features), "scaling": scaling, "weights": weights}
 
