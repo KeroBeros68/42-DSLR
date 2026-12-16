@@ -16,6 +16,7 @@ import pandas as pd
 from toolkit.logistic import (
     BATCHED_EPOCHS,
     COST_REPORTS,
+    EPSILON,
     HOUSE_COLUMN,
     ITERATIONS,
     LEARNING_RATE,
@@ -86,6 +87,56 @@ class TestSigmoid(unittest.TestCase):
         scores = np.array([-1.0, 0.0, 1.0])
         sigmoid(scores)
         self.assertEqual(scores.tolist(), [-1.0, 0.0, 1.0])
+
+
+########################### LOG-LOSS ###########################
+
+class TestLogLoss(unittest.TestCase):
+    """Checks the cost, and that a sure answer never reaches log(0)."""
+
+    def test_hand_computed_value(self) -> None:
+        # The student of the house costs -log(0.8), the other -log(1 - 0.4).
+        cost = log_loss(np.array([0.8, 0.4]), np.array([1.0, 0.0]))
+        self.assertAlmostEqual(cost, -(math.log(0.8) + math.log(0.6)) / 2)
+
+    def test_one_half_costs_log_two(self) -> None:
+        # The untrained model (all weights at 0) answers 0.5 for everyone.
+        cost = log_loss(np.full(4, 0.5), np.array([1.0, 0.0, 1.0, 0.0]))
+        self.assertAlmostEqual(cost, math.log(2))
+
+    def test_sure_and_right_costs_almost_nothing(self) -> None:
+        # Without clipping: 0 * log(0) is NaN.
+        cost = log_loss(np.array([1.0, 0.0]), np.array([1.0, 0.0]))
+        self.assertTrue(math.isfinite(cost))
+        self.assertAlmostEqual(cost, 0.0)
+
+    def test_sure_and_wrong_costs_minus_log_epsilon(self) -> None:
+        # Without clipping: -log(0) is inf. With it, the wrong side is
+        # clipped to EPSILON; on the 1 side, 1 - (1 - EPSILON) is not
+        # exactly EPSILON in floating point, so compute it the same way.
+        cases = (
+            (0.0, 1.0, EPSILON),
+            (1.0, 0.0, 1 - (1 - EPSILON)),
+        )
+        for probability, label, clipped_gap in cases:
+            with self.subTest(probability=probability, label=label):
+                cost = log_loss(np.array([probability]), np.array([label]))
+                self.assertTrue(math.isfinite(cost))
+                self.assertAlmostEqual(cost, -math.log(clipped_gap))
+
+    def test_saturated_sigmoid_gives_a_finite_cost(self) -> None:
+        # Past a score of about 37, sigmoid rounds to exactly 1 (and to
+        # exactly 0 on the other side). errstate turns a log(0) into an
+        # error instead of a warning.
+        probabilities = sigmoid(np.array([40.0, -40.0]))
+        with np.errstate(divide="raise", invalid="raise"):
+            cost = log_loss(probabilities, np.array([1.0, 0.0]))
+        self.assertTrue(math.isfinite(cost))
+
+    def test_probabilities_are_not_modified(self) -> None:
+        probabilities = np.array([0.0, 0.5, 1.0])
+        log_loss(probabilities, np.array([0.0, 1.0, 1.0]))
+        self.assertEqual(probabilities.tolist(), [0.0, 0.5, 1.0])
 
 
 ####################### TRAIN ONE HOUSE ########################

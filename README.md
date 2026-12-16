@@ -508,16 +508,17 @@ source .venv/bin/activate
 
 ```bash
 python3 describe.py <dataset>
-python3 histogram.py [dataset]       # saves histogram.png
-python3 scatter_plot.py [dataset]    # saves scatter.png
-python3 pair_plot.py [dataset]       # saves pair_plot.png
+python3 histogram.py [dataset] [--save]      # displays, or saves histogram.png
+python3 scatter_plot.py [dataset] [--save]   # displays, or saves scatter.png
+python3 pair_plot.py [dataset] [--save]      # displays, or saves pair_plot.png
 python3 logreg_train.py [dataset] [--batch-size N] [--epochs N]   # saves model.json
 python3 logreg_predict.py <dataset> <model>   # saves houses.csv
 python3 validate.py [dataset]
 ```
 
 An argument in `[ ]` is optional; a dataset defaults to
-`datasets/dataset_train.csv`.
+`datasets/dataset_train.csv`. The plots open in a window; with `--save`,
+they are written to a PNG file instead.
 
 | Option of `logreg_train` | Meaning |
 |---|---|

@@ -12,7 +12,12 @@ import itertools
 
 from matplotlib import pyplot as plt
 
-from toolkit.cli import TRAINING_DATASET, exit_with_error, load_dataset
+from toolkit.cli import (
+    TRAINING_DATASET,
+    create_parser,
+    exit_with_error,
+    load_or_exit,
+)
 from toolkit.loader import (
     HOUSE_COLUMN,
     numeric_columns,
@@ -28,10 +33,17 @@ from toolkit.stats import pearson_correlation
 
 def main() -> None:
     """Loads the dataset given as argument and plots two of its courses."""
-    dataset = load_dataset(
+    parser = create_parser(
         "Display a scatter plot of the two similar courses.",
         TRAINING_DATASET,
     )
+    parser.add_argument(
+        "--save",
+        action="store_true",
+        help="save the figure to scatter.png instead of displaying it",
+    )
+    args = parser.parse_args()
+    dataset = load_or_exit(args.file)
 
     columns = numeric_columns(dataset)
     if not columns:
@@ -76,7 +88,10 @@ def main() -> None:
     axes.set_ylabel(y_course)
     axes.legend(title=HOUSE_COLUMN)
 
-    figure.savefig("scatter.png")
+    if args.save:
+        figure.savefig("scatter.png")
+    else:
+        plt.show()
 
 
 if __name__ == "__main__":
