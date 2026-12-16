@@ -11,7 +11,12 @@ the logistic regression.
 
 from matplotlib import pyplot as plt
 
-from toolkit.cli import TRAINING_DATASET, exit_with_error, load_dataset
+from toolkit.cli import (
+    TRAINING_DATASET,
+    create_parser,
+    exit_with_error,
+    load_or_exit,
+)
 from toolkit.loader import HOUSE_COLUMN, numeric_columns, split_by_house
 from toolkit.plots import draw_house_histogram, draw_house_scatter
 
@@ -22,9 +27,17 @@ from toolkit.plots import draw_house_histogram, draw_house_scatter
 
 def main() -> None:
     """Loads the dataset given as argument and plots its pair plot."""
-    dataset = load_dataset(
-        "Display a scatter plot matrix of every course.", TRAINING_DATASET
+    parser = create_parser(
+        "Display a scatter plot matrix of every course.",
+        TRAINING_DATASET,
     )
+    parser.add_argument(
+        "--save",
+        action="store_true",
+        help="save the figure to pair_plot.png instead of displaying it",
+    )
+    args = parser.parse_args()
+    dataset = load_or_exit(args.file)
 
     columns = numeric_columns(dataset)
     if not columns:
@@ -65,7 +78,10 @@ def main() -> None:
         ncols=len(labels), fontsize=14, title_fontsize=14, markerscale=3,
     )
     figure.tight_layout(rect=(0, 0, 1, 0.97))
-    figure.savefig("pair_plot.png")
+    if args.save:
+        figure.savefig("pair_plot.png")
+    else:
+        plt.show()
 
 
 if __name__ == "__main__":

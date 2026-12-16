@@ -59,6 +59,10 @@ BATCHED_EPOCHS = 20
 # than the whole set: a fixed seed gives the same model at every run.
 SHUFFLE_SEED = 42
 
+# How close to 0 or 1 a probability may get inside the log-loss: log(0) is
+# -inf, and a sure answer (0 or 1) would turn the cost into NaN or inf.
+EPSILON = 1e-15
+
 
 ###############################################################################
 #                                 PUBLIC API                                  #
@@ -91,8 +95,10 @@ def log_loss(probabilities: np.ndarray, target: np.ndarray) -> float:
     """
     # - [ y * log(h) + (1 - y) * log(1 - h) ]: since y is 1 or 0, the first
     # sum only counts the students of the house, the second only the others.
-    house_loss = target @ np.log(probabilities)
-    others_loss = (1 - target) @ np.log(1 - probabilities)
+    # Clipped, so that a sure answer never reaches log(0).
+    clipped = np.clip(probabilities, EPSILON, 1 - EPSILON)
+    house_loss = target @ np.log(clipped)
+    others_loss = (1 - target) @ np.log(1 - clipped)
     return -(house_loss + others_loss) / len(target)
 
 
